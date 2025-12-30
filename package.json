@@ -1,0 +1,57 @@
+{
+  "name": "h265-shim",
+  "version": "1.0.0",
+  "type": "module",
+  "main": "dist/H265Shim.js",
+  "types": "dist/H265Shim.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/H265Shim.d.ts",
+      "import": "./dist/H265Shim.js",
+      "browser": "./dist/h265-shim.min.js"
+    },
+    "./decoder": "./dist/WebCodecsDecoder.js",
+    "./renderer": "./dist/WebGLRenderer.js",
+    "./sdp": "./dist/sdp.js"
+  },
+  "unpkg": "dist/h265-shim.min.js",
+  "jsdelivr": "dist/h265-shim.min.js",
+  "scripts": {
+    "build": "npm run build:ts && npm run build:wasm && npm run build:worker && npm run build:bundle",
+    "build:ts": "tsc",
+    "build:wasm": "mkdir -p build && cd build && emcmake cmake .. && emmake make -j$(nproc)",
+    "build:worker": "esbuild src/rtp-transform.worker.ts --bundle --format=esm --outfile=dist/rtp-transform.worker.js",
+    "build:bundle": "esbuild dist/H265Shim.js --bundle --minify --format=iife --global-name=H265Shim --outfile=dist/h265-shim.min.js --external:./rtp-transform.worker.js",
+    "dev": "tsc --watch",
+    "clean": "rm -rf dist/*.js dist/*.d.ts dist/*.map build",
+    "typecheck": "tsc --noEmit",
+    "serve": "npx http-server dist -c-1 --cors",
+    "prepublishOnly": "npm run build"
+  },
+  "devDependencies": {
+    "esbuild": "^0.24.0",
+    "prettier": "^3.7.4",
+    "typescript": "^5.3.0"
+  },
+  "author": "",
+  "license": "MIT",
+  "description": "H.265/HEVC WebRTC shim with WASM SIMD decoder and WebCodecs support",
+  "keywords": [
+    "h265",
+    "hevc",
+    "webrtc",
+    "wasm",
+    "decoder",
+    "video"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/user/h265-shim"
+  },
+  "files": [
+    "dist/*.js",
+    "dist/*.d.ts",
+    "dist/*.wasm",
+    "dist/*.map"
+  ]
+}

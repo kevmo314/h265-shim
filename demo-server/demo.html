@@ -1,0 +1,175 @@
+<!doctype html>
+<html>
+  <head>
+    <title>H.265 WebRTC Shim Demo</title>
+    <style>
+      body {
+        font-family: sans-serif;
+        padding: 20px;
+        background: #1a1a2e;
+        color: #fff;
+      }
+      #canvas {
+        width: 640px;
+        height: 360px;
+        background: #000;
+      }
+      button {
+        padding: 10px 20px;
+        margin: 10px 0;
+      }
+      #stats {
+        font-family: monospace;
+        margin: 10px 0;
+      }
+      #log {
+        background: #000;
+        padding: 10px;
+        height: 200px;
+        overflow-y: auto;
+        font-family: monospace;
+        font-size: 12px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>H.265 WebRTC Shim Demo</h1>
+    <canvas id="canvas" width="1280" height="720"></canvas><br />
+    <div id="stats">Frames: 0</div>
+    <button id="connect">Connect</button>
+    <button id="stop" disabled>Stop</button>
+    <label
+      ><input type="checkbox" id="preferWebCodecs" checked /> Prefer
+      WebCodecs</label
+    >
+    <label
+      ><input type="checkbox" id="forceInsertableStreams" /> Force
+      InsertableStreams (test fallback)</label
+    >
+    <div id="log"></div>
+
+    <script type="module">
+      import H265Shim from "./H265Shim.js";
+
+      const canvas = document.getElementById("canvas");
+      const logEl = document.getElementById("log");
+      const statsEl = document.getElementById("stats");
+      let pc = null;
+      let attachment = null;
+
+      function log(msg) {
+        console.log(msg);
+        logEl.innerHTML += msg + "<br>";
+        logEl.scrollTop = logEl.scrollHeight;
+      }
+
+      let shim = null;
+
+      document.getElementById("connect").onclick = async () => {
+        try {
+          const preferWebCodecs =
+            document.getElementById("preferWebCodecs").checked;
+          const forceInsertableStreams = document.getElementById(
+            "forceInsertableStreams",
+          ).checked;
+          shim = await H265Shim.init({
+            preferWebCodecs,
+            forceInsertableStreams,
+          });
+          log("H.265 shim initialized");
+          log("Prefer WebCodecs: " + preferWebCodecs);
+          log("Force InsertableStreams: " + forceInsertableStreams);
+          log("Using WASM decoder: " + shim.isEnabled());
+          log("Decoder type: " + shim.getDecoderType());
+
+          pc = new RTCPeerConnection({
+            iceServers: [{ urls: "stun:stun.l.google.com:19302" }],
+          });
+
+          pc.ontrack = (e) => log("Got track: " + e.track.kind);
+          pc.oniceconnectionstatechange = () =>
+            log("ICE: " + pc.iceConnectionState);
+          pc.onconnectionstatechange = () =>
+            log("Connection: " + pc.connectionState);
+
+          // Create transceiver and attach BEFORE signaling (like old working demo)
+          const transceiver = pc.addTransceiver("video", {
+            direction: "recvonly",
+          });
+          attachment = await shim.attachToReceiver(
+            transceiver.receiver,
+            canvas,
+          );
+          log("Attached H.265 decoder to receiver");
+
+          // Update stats periodically
+          setInterval(() => {
+            const stats = attachment.getStats();
+            statsEl.textContent = `Frames: ${stats.framesDecoded} | Packets: ${stats.packetsReceived}`;
+          }, 500);
+
+          const offer = await pc.createOffer();
+          await pc.setLocalDescription(offer);
+
+          // Wait for ICE gathering with 3s timeout
+          await new Promise((resolve) => {
+            const timeout = setTimeout(() => {
+              log("ICE gathering timeout, proceeding...");
+              resolve();
+            }, 3000);
+            if (pc.iceGatheringState === "complete") {
+              clearTimeout(timeout);
+              resolve();
+            } else {
+              pc.onicegatheringstatechange = () => {
+                if (pc.iceGatheringState === "complete") {
+                  clearTimeout(timeout);
+                  resolve();
+                }
+              };
+            }
+          });
+
+          // Munge offer for H.265 SEI-wrapping
+          const { localOffer, remoteOffer } = shim.mungeOffer(
+            pc.localDescription,
+          );
+          await pc.setLocalDescription(localOffer);
+          log("Offer munged, sending to server...");
+
+          const response = await fetch("/whep", {
+            method: "POST",
+            headers: { "Content-Type": "application/sdp" },
+            body: remoteOffer.sdp,
+          });
+
+          if (!response.ok) throw new Error("WHEP failed: " + response.status);
+          const answerSdp = await response.text();
+          log("Got answer from server");
+
+          // Munge answer (attach already done above)
+          const { localAnswer } = shim.mungeAnswer({
+            type: "answer",
+            sdp: answerSdp,
+          });
+          await pc.setRemoteDescription(localAnswer);
+
+          document.getElementById("connect").disabled = true;
+          document.getElementById("stop").disabled = false;
+        } catch (err) {
+          log("Error: " + err.message);
+          console.error(err);
+        }
+      };
+
+      document.getElementById("stop").onclick = () => {
+        if (pc) pc.close();
+        pc = null;
+        attachment = null;
+        document.getElementById("connect").disabled = false;
+        document.getElementById("stop").disabled = true;
+        log("Stopped");
+      };
+    </script>
+  </body>
+</html>

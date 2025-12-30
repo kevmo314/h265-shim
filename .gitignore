@@ -1,0 +1,22 @@
+# Dependencies (fetched at build time)
+libde265/
+emsdk/
+
+# Build artifacts
+build/
+dist/
+node_modules/
+
+# Compiled binaries
+*.o
+*.a
+test-native
+demo-server/whep-server
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db
